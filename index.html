@@ -1,0 +1,212 @@
+<!-- 2026-01-21：实现微信订单号提取 + CSV导出，中文不乱码 -->
+<html>
+<head>
+    <style>
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    max-width: 800px;
+    margin: 30px auto;
+    padding: 20px;
+    background: #fafafa;
+    color: #333;
+  }
+  h1 {
+    text-align: center;
+    color: #2c3e50;
+    margin-bottom: 25px;
+  }
+  textarea {
+    width: 100%;
+    height: 150px;
+    padding: 12px;
+    border: 1px solid #ddd;
+    border-radius: 6px;
+    font-size: 14px;
+    margin-bottom: 15px;
+    resize: vertical;
+  }
+  .btn {
+    background: #3498db;
+    color: white;
+    border: none;
+    padding: 10px 20px;
+    font-size: 16px;
+    border-radius: 4px;
+    cursor: pointer;
+    margin-right: 10px;
+  }
+  .btn:hover { background: #2980b9; }
+  .btn-success { background: #27ae60; }
+  .btn-success:hover { background: #219653; }
+  #preview {
+    margin-top: 20px;
+    background: white;
+    padding: 15px;
+    border-radius: 6px;
+    border: 1px solid #eee;
+  }
+  table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+  th, td { padding: 8px 10px; text-align: left; border-bottom: 1px solid #eee; }
+  th { background: #f8f9fa; font-weight: 600; }
+
+  .btn-clear { background: #e74c3c; }
+  .btn-clear:hover { background: #c0392b; }
+</style>
+</head>
+
+<body>
+
+<h1>📦 微信订单提取器</h1>
+<p style="color:#7f8c8d;">
+  ✅ 自动识别“订单”、“单号”、“发货”等关键词<br>
+  ✅ 提取订单号（支持数字/字母组合）<br>
+  ✅ 导出CSV，客服可批量处理
+</p>
+<textarea id="chatInput" placeholder="粘贴微信群聊记录... 例如：
+@客服 我的订单20260121888还没发货
+亲，单号WX20260122999什么时候到？
+"></textarea>
+<button class="btn" onclick="previewExtraction()">预览提取结果</button>
+<button class="btn btn-clear" onclick="clearAll()">清空</button>
+<div id="preview"></div>
+
+<button class="btn" onclick="confirmAndExport()">确认无误，导出CSV</button>
+
+</body>
+
+
+<script>
+function extractAndExport() {
+  // 1. 获取用户输入的聊天记录
+  const text = document.getElementById('chatInput').value;
+  if (!text.trim()) {
+    alert("请先粘贴聊天记录！");
+    return;
+  }
+
+  // 2. 按行分割
+  const lines = text.split('\n').filter(line => line.trim() !== '');
+
+  // 3. 构建 rows：第一行是表头
+  let rows = [["原始消息", "提取的订单号"]];
+
+  // 4. 遍历每一行，用正则提取卡号（6位及以上数字）
+  lines.forEach(line => {
+    // 正则：匹配连续6位或更多数字（可调整）
+    const match = line.match(/\d{6,}/);
+    const cardNumber = match ? match[0] : "未找到";
+    rows.push([line, cardNumber]);
+  });
+
+  // 5. 调用导出函数（确保你已定义 exportToCSV）
+    exportToCSV("微信订单清单", rows);
+}
+
+// 👇 把之前给你的 exportToCSV 函数也放在这里
+function exportToCSV(filename, rows) {
+  let csvContent = "data:text/csv;charset=utf-8,\uFEFF";
+  rows.forEach(row => {
+    const encodedRow = row.map(cell => 
+      `"${cell.toString().replace(/"/g, '""')}"`
+    ).join(",");
+    csvContent += encodedRow + "\n";
+  });
+  const encodedUri = encodeURI(csvContent);
+  const link = document.createElement("a");
+  link.setAttribute("href", encodedUri);
+  link.setAttribute("download", filename + ".csv");
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+}
+
+
+
+ // 改进版提取函数
+function extractOrderNumber(line) {
+  // 更贴近微信订单的关键词
+  const keywords = ['订单', '单号', 'order', '查', '发货', '物流', '还没到', '多久'];
+  
+  const hasKeyword = keywords.some(kw => line.includes(kw));
+  
+  if (hasKeyword) {
+    // 订单号常见格式：
+    // - 纯数字：20260121888（常以日期开头）
+    // - 带字母：WX20260121888
+    // - 带短横：2026-01-21-888
+    
+    // 先清理空格/横线
+    const cleanLine = line.replace(/[\s\-]/g, '');
+    
+    // 匹配：可能以字母开头 + 8位以上数字
+    const matches = cleanLine.match(/[A-Za-z]*\d{8,}/g);
+    if (matches && matches.length > 0) {
+      return matches[0];
+    }
+  }
+  
+  // 备用：长数字（防漏）
+  const longNum = line.match(/\d{10,}/g);
+  if (longNum) return longNum[0];
+  
+  return "未找到";
+}
+
+
+function previewExtraction() {
+  const text = document.getElementById('chatInput').value;
+  const lines = text.split('\n').filter(l => l.trim());
+  
+  let html = '<h3>提取预览（可手动修改）：</h3><table border="1" style="width:100%">';
+  html += '<tr><th>原始消息</th><th>提取结果</th></tr>';
+  
+  window.tempRows = [["原始消息", "提取的订单号"]]; // 临时存全局，供导出用
+  
+  lines.forEach(line => {
+    const card = extractOrderNumber(line);
+    html += `<tr>
+      <td>${line}</td>
+      <td contenteditable="true" data-original="${card}">${card}</td>
+    </tr>`;
+    window.tempRows.push([line, card]);
+  });
+  
+  html += '</table>';
+  document.getElementById('preview').innerHTML = html;
+}
+
+function confirmAndExport() {
+  const inputText = document.getElementById('chatInput').value;
+  if (!inputText.trim()) {
+    alert("请先粘贴聊天记录！");
+    return;
+  }
+
+  const lines = inputText.split('\n').filter(l => l.trim());
+  const rows = [["原始消息", "提取的订单号"]];
+
+  // 重新提取（避免依赖旧状态）
+  lines.forEach(line => {
+    const order = extractOrderNumber(line);
+    rows.push([line, order]);
+  });
+
+  exportToCSV("微信订单清单", rows);
+}
+
+
+
+function clearAll() {
+  // 清空输入框
+  document.getElementById('chatInput').value = '';
+  
+  // 清空预览区域
+  document.getElementById('preview').innerHTML = '';
+  
+  // （可选）如果页面有其他状态，也一并重置
+  // 比如：隐藏导出按钮、重置计数器等
+  // window.tempRows = null; // 清掉临时数据,修改了confirmAndExport之后就不需要这个也不会报错了
+}
+</script>
+
+    </html>
